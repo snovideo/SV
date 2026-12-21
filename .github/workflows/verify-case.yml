@@ -1,64 +1,19 @@
-name: Сверка полноты кейса
-
+name: Case Text Audit
 on:
   push:
-    paths:
-      - '*.md'
-      - '!README.md'
-
+    paths: ['**.md', '!README.md']
 jobs:
-  check-completeness:
+  audit:
     runs-on: ubuntu-latest
     steps:
-      - name: Загрузка истории репозитория
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - name: Настройка Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Сверка измененного файла с исходником
-        run: |
-          CHANGED_FILE=$(git diff-tree --no-commit-id --name-only -r HEAD | grep '\.md$' | head -n 1)
-          if [ -z "$CHANGED_FILE" ]; then
-            echo "Измененных .md файлов не найдено."
-            exit 0
-          fi
-
-          if git cat-file -e HEAD~1:"$CHANGED_FILE" 2>/dev/null; then
-            git show HEAD~1:"$CHANGED_FILE" > old_version.md
-            python -c "
-          import sys, re, difflib
-
-          def clean_text(text):
-              text = re.sub(r'^---[\s\S]*?---\n', '', text)
-              lines = []
-              for line in text.splitlines():
-                  line = line.strip()
-                  if not line or line.startswith('#') or line.startswith('Ключевые слова') or line.startswith('Свойства'):
-                      continue
-                  line = re.sub(r'^(Заголовок|Время|Длительность)\b.*?\.', '', line)
-                  lines.append(line)
-              return re.findall(r'[а-яёa-z0-9]+', ' '.join(lines).lower())
-
-          with open('old_version.md', 'r', encoding='utf-8') as f: old_w = clean_text(f.read())
-          with open('$CHANGED_FILE', 'r', encoding='utf-8') as f: new_w = clean_text(f.read())
-
-          if not old_w: sys.exit(0)
-          matcher = difflib.SequenceMatcher(None, old_w, new_w)
-          ratio = matcher.ratio() * 100
-          print(f'📊 Слов в исходнике: {len(old_w)} | В кейсе: {len(new_w)} | Совпадение: {ratio:.1f}%')
-
-          missing = [' '.join(old_w[i1:i2]) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag == 'delete' and (i2 - i1) >= 4]
-          if missing or ratio < 85.0:
-              print('❌ ОШИБКА: Обнаружена потеря текста!')
-              for idx, ch in enumerate(missing, 1): print(f'  Фрагмент {idx}: «...{ch}...»')
-              sys.exit(1)
-          print('✅ УСПЕХ: Текст перенесен без потерь.')
-          "
-          else
-            echo "Это новый файл. Сверка не требуется."
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          FILE=$(git diff-tree --no-commit-id --name-only -r HEAD | grep '\.md$' | head -n 1)
+          [ -z "$FILE" ] && exit 0
+          if git cat-file -e HEAD~1:"$FILE" 2>/dev/null; then
+            git show HEAD~1:"$FILE" > prev.md
+            python -c "import re,sys,difflib; cl=lambda t: re.findall(r'[а-яёa-z0-9]+', re.sub(r'(?m)^(#|Ключевые слова|Свойства|Заголовок|Время|Длительность).*$', '', re.sub(r'^---[\s\S]*?---\n', '', t)).lower()); o,n=cl(open('prev.md',encoding='utf-8').read()),cl(open('$FILE',encoding='utf-8').read()); m=difflib.SequenceMatcher(None,o,n); r=m.ratio()*100; print(f'Match: {r:.1f}%'); miss=[' '.join(o[i:j]) for g,i,j,_,_ in m.get_opcodes() if g=='delete' and j-i>=4]; [print('Missing:',x) for x in miss]; sys.exit(1 if miss or r<85 else 0)"
           fi
