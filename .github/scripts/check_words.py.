@@ -1,0 +1,86 @@
+import re
+import sys
+from collections import Counter
+import difflib
+
+def clean_text(text):
+    # Удаляем YAML frontmatter (свойства в начале файла между ---)
+    text = re.sub(r'^---\s*\n.*?\n---\s*\n', '', text, flags=re.DOTALL)
+    # Удаляем символы Markdown-разметки (заголовки, списки, жирный шрифт, ссылки)
+    text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text) # ссылки [текст](url) -> текст
+    text = re.sub(r'[#*_`~>\[\]\(\)\-|]', ' ', text)
+    return text
+
+def get_words(text):
+    # Приводим к нижнему регистру и берем только слова (кириллица, латиница, цифры)
+    return re.findall(r'\b[а-яёa-z0-9]+\b', text.lower())
+
+def get_sentences(text):
+    # Разбиваем на предложения/фразы, чтобы найти перефразированные куски
+    lines = [line.strip() for line in text.split('\n') if line.strip()]
+    sentences = []
+    for line in lines:
+        parts = re.split(r'(?<=[.!?])\s+', line)
+        sentences.extend([p.strip() for p in parts if len(p.strip()) > 3])
+    return sentences
+
+def main(old_file, new_file):
+    with open(old_file, 'r', encoding='utf-8') as f:
+        old_raw = f.read()
+    with open(new_file, 'r', encoding='utf-8') as f:
+        new_raw = f.read()
+
+    old_clean = clean_text(old_raw)
+    new_clean = clean_text(new_raw)
+
+    # 1. Анализ мешка слов (игнорирует порядок вообще)
+    old_words = Counter(get_words(old_clean))
+    new_words = Counter(get_words(new_clean))
+
+    lost_words = old_words - new_words
+    added_words = new_words - old_words
+
+    print("### 📊 Сводка по словам (без учета порядка)\n")
+    print(f"- Слов в исходнике: **{sum(old_words.values())}**")
+    print(f"- Слов в кейсе: **{sum(new_words.values())}**\n")
+
+    if lost_words:
+        print("#### ❌ Потерянные или измененные слова (были в сыром тексте, исчезли в кейсе):")
+        for word, count in lost_words.items():
+            print(f"- `{word}` (встречалось раз: {count})")
+    else:
+        print("#### ✅ Все слова из исходного текста сохранены на 100%!\n")
+
+    print("")
+    if added_words:
+        print("#### ➕ Добавленные слова (появились в кейсе, включая заголовки и теги):")
+        # Выводим списком через запятую для компактности
+        added_list = [f"`{w}` ({c})" if c > 1 else f"`{w}`" for w, c in added_words.items()]
+        print(", ".join(added_list))
+    
+    # 2. Поиск преобразованных предложений (если блок перенесли и слегка отредактировали)
+    print("\n---\n### 🔍 Проверка преобразований (перефразированные блоки)\n")
+    old_sents = get_sentences(old_clean)
+    new_sents = get_sentences(new_clean)
+
+    # Убираем абсолютно идентичные предложения, даже если они переехали в другой конец файла
+    unmatched_old = [s for s in old_sents if s not in new_sents]
+    unmatched_new = list(new_sents)
+
+    found_changes = False
+    for os in unmatched_old:
+        # Ищем самое похожее предложение в новом тексте (порог схожести 50%)
+        matches = difflib.get_close_matches(os, unmatched_new, n=1, cutoff=0.5)
+        if matches:
+            found_changes = True
+            print(f"- **Было:** {os}")
+            print(f"  **Стало:** {matches[0]}\n")
+        else:
+            found_changes = True
+            print(f"- **Удалено или сильно переписано:** {os}\n")
+
+    if not found_changes:
+        print("Все текстовые блоки перенесены без изменений в формулировках.")
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])
