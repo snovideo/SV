@@ -1,0 +1,33 @@
+name: Word Check
+
+on:
+  push:
+    paths: ['**.md', '!README.md']
+
+jobs:
+  words:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          F=$(git diff --name-only HEAD~1 HEAD -- '*.md' | head -n 1)
+          [ -z "$F" ] && exit 0
+          git cat-file -e HEAD~1:"$F" 2>/dev/null || exit 0
+          git show HEAD~1:"$F" > old.md
+          python -c "
+          import re
+          from collections import Counter
+          def w(p):
+              t = open(p, encoding='utf-8').read()
+              t = re.sub(r'^---[\s\S]*?---\n', '', t)
+              t = re.sub(r'(?m)^(#|Ключевые слова|Свойства|Заголовок|Время|Длительность).*$', '', t)
+              return Counter(re.findall(r'[а-яёa-z0-9]+', t.lower()))
+          a, b = w('old.md'), w('$F')
+          with open('$GITHUB_STEP_SUMMARY', 'a', encoding='utf-8') as out:
+              out.write(f'### Файл: $F\n')
+              out.write('**Исчезли:** ' + (', '.join((a - b).elements()) or 'нет') + '\n\n')
+              out.write('**Добавились:** ' + (', '.join((b - a).elements()) or 'нет') + '\n')
+          "
