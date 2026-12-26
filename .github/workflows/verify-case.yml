@@ -1,4 +1,4 @@
-name: Case Text Audit
+name: Исходная проверка (Оригинал)
 on:
   push:
     paths: ['**.md', '!README.md']
