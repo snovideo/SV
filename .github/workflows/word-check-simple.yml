@@ -1,4 +1,4 @@
-name: Word Check
+name: Полный разбор (Слова и предложения)
 
 on:
   push:
